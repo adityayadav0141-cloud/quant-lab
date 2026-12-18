@@ -42,7 +42,8 @@ def test_invalid_orders(bars):
 
 def test_manual_ui(monkeypatch, bars):
     price = round(bars.Close.iloc[-1]*100)
-    monkeypatch.setattr(manual_page, "latest", lambda name: Quote(name, price, NOW))
+    bars.index = [NOW - timedelta(minutes=i) for i in reversed(range(len(bars)))]
+    monkeypatch.setattr(manual_page, "latest", lambda name: (Quote(name, price, NOW), bars))
     monkeypatch.setattr(manual_page, "clock", lambda: NOW)
     def open_desk():
         app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=30).run()
@@ -50,6 +51,9 @@ def test_manual_ui(monkeypatch, bars):
         assert not app.error and not app.exception
         return app
     app = open_desk()
+    assert len(app.get("plotly_chart")) == 1
+    next(r for r in app.radio if r.label == "Price chart").set_value("Line").run()
+    assert len(app.get("plotly_chart")) == 1 and not app.error
     app.number_input[0].set_value(3).run()
     app.button[0].click().run()
     assert app.session_state.account.holdings["RELIANCE.NS"][0] == 3

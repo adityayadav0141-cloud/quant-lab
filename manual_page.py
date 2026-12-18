@@ -2,9 +2,10 @@ import json
 from datetime import datetime
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
-from backtester.manual import Account, IST, START, fetch_quote, restore, stock
+from backtester.manual import Account, IST, START, fetch_session, restore, stock
 
 POPULAR = ["RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS", "ITC.NS", "SBIN.NS"]
 
@@ -19,7 +20,30 @@ def money(paise):
 
 @st.cache_data(ttl=25, max_entries=300, show_spinner=False)
 def latest(name):
-    return fetch_quote(name)
+    return fetch_session(name)
+
+
+def price_chart(quote, bars):
+    title, options = st.columns([2, 1])
+    title.subheader(f"{quote.ticker} · {money(quote.price)}")
+    title.caption(f"{quote.stamp:%d %b %Y} · 1 minute · IST · Last bar {quote.stamp:%H:%M}")
+    mode = options.radio("Price chart", ["Candles", "Line"], horizontal=True,
+                         label_visibility="collapsed")
+    times = bars.index.strftime("%H:%M").tolist()
+    fig = go.Figure()
+    if mode == "Candles":
+        fig.add_candlestick(x=times, open=bars.Open, high=bars.High, low=bars.Low,
+                            close=bars.Close, increasing_line_color="#12a98a",
+                            decreasing_line_color="#ef6359", name=quote.ticker)
+    else:
+        fig.add_scatter(x=times, y=bars.Close, mode="lines" if len(times)>1 else "markers",
+                        line=dict(color="#12a98a", width=2), hovertemplate="%{x} IST · ₹%{y:.2f}<extra></extra>")
+    fig.update_xaxes(type="category", rangeslider_visible=False,
+                     tickvals=times[::max(1, (len(times)+6)//7)])
+    fig.update_yaxes(tickprefix="₹", tickformat=",.2f", side="right")
+    fig.update_layout(height=355, margin=dict(l=8,r=8,t=8,b=8), hovermode="x",
+                      uirevision=f"{quote.ticker}-{quote.stamp.date()}-{mode}")
+    st.plotly_chart(fig, width="stretch", key="manual_price")
 
 
 def submit(quote, side, qty):
@@ -68,7 +92,9 @@ def render_desk(account):
     quotes = {}
     for name in dict.fromkeys([ticker, *account.holdings]):
         try:
-            quotes[name] = latest(name)
+            quotes[name], bars = latest(name)
+            if name == ticker:
+                selected_bars = bars
         except ValueError as exc:
             st.warning(str(exc))
     notice = st.session_state.pop("notice", None)
@@ -84,6 +110,7 @@ def render_desk(account):
     realized.metric("Realized P&L", money(account.realized))
     q = quotes.get(ticker)
     if q:
+        price_chart(q, selected_bars)
         with st.container(border=True):
             left, right = st.columns(2)
             left.metric(ticker, money(q.price))

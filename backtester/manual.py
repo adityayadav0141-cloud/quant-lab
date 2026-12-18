@@ -33,7 +33,7 @@ class Quote:
             raise ValueError("Quote outside the 20-minute window. Waiting for a recent price.")
 
 
-def fetch_quote(ticker):
+def fetch_session(ticker):
     import yfinance as yf
 
     name = stock(ticker)
@@ -45,9 +45,14 @@ def fetch_quote(ticker):
         stamp = bars.index[-1].to_pydatetime()
         if not isfinite(price) or price < .01 or stamp.tzinfo is None:
             raise ValueError
-        return Quote(name, round(price * 100), stamp.astimezone(IST))
+        bars = bars[["Open", "High", "Low", "Close"]].tz_convert(IST)
+        return Quote(name, round(price * 100), stamp.astimezone(IST)), bars
     except Exception as exc:
         raise ValueError(f"No minute quote for {name}. Check the NSE symbol or retry later.") from exc
+
+
+def fetch_quote(ticker):
+    return fetch_session(ticker)[0]
 
 
 @dataclass
