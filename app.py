@@ -8,6 +8,7 @@ import streamlit as st
 from backtester.data import load, symbol, synthetic
 from backtester.engine import backtest, benchmark, drawdown, metrics
 from backtester.strategies import STRATEGIES
+from paper_trader import snapshot
 
 st.set_page_config(page_title="Quant Lab", layout="wide")
 st.sidebar.title("Quant Lab")
@@ -103,9 +104,31 @@ def research():
         st.dataframe(trades, hide_index=True, width="stretch")
 
 
+def paper():
+    st.title("Paper Trading")
+    st.caption("Virtual INR portfolio · Target 1 means long next open, 0 means cash.")
+    positions, history = snapshot()
+    if positions.empty:
+        st.info("No portfolio yet. Run paper_trader.py after market close to begin.")
+        return
+    total, pnl = st.columns(2)
+    total.metric("Portfolio value", f"₹{positions.equity.sum():,.2f}")
+    pnl.metric("Virtual P&L", f"₹{positions['P&L'].sum():,.2f}")
+    st.subheader("Positions")
+    st.dataframe(positions.round(2), hide_index=True, width="stretch")
+    st.subheader("Trade history")
+    if history.empty:
+        st.caption("No simulated fills yet.")
+    else:
+        st.dataframe(history.round(2), hide_index=True, width="stretch")
+
+
 st.caption("Educational tool. Not financial advice. Past performance does not predict future results.")
 try:
-    research()
+    if st.sidebar.radio("Workspace", ["Backtest", "Paper Trading"]) == "Backtest":
+        research()
+    else:
+        paper()
 except ValueError as error:
     st.error(str(error))
 except Exception:
