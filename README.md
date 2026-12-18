@@ -16,6 +16,23 @@ py -3.15 -m venv .venv
 
 Direct dependencies are pinned. All tests run offline with synthetic prices. The project started in an empty folder, so Git was initialized locally.
 
+## Dashboard
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Start offline with two seeded random walks. Changing the ticker changes the stock seed.
+Disable **Synthetic data** for Yahoo prices. Submit settings with **Run backtest**.
+The dashboard uses common dates for fair comparison, displays percentage inputs,
+and lets you adjust all three strategies together. Only closed trades appear in the log.
+Use **Refresh Yahoo cache** when the last session in a saved range may have been partial.
+The smoke test uses AppTest without a server.
+
+### Screenshots
+
+_Reserved for the equity curve and three-strategy comparison._
+
 ## Design decisions
 
 - Use adjusted daily OHLC from yfinance. Enter symbols such as TCS.NS, RELIANCE.NS, INFY.NS or HDFCBANK.NS. Dates include both endpoints. CSV cache keys include symbol and date range. Refresh to replace a snapshot. Failed downloads leave existing snapshots intact.
