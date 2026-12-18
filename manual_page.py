@@ -6,6 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from backtester.manual import Account, INDICES, IST, START, fetch_session, restore, stock
+from derivatives_page import daily_metric, derivatives
 
 POPULAR = ["RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS", "ITC.NS", "SBIN.NS"]
 
@@ -60,7 +61,7 @@ def submit(quote, side, qty):
 
 def manual():
     st.title("Manual Trading")
-    st.caption("₹1,00,000 virtual cash per session · No real orders · Yahoo 1-minute prices may be delayed.")
+    st.caption("Virtual orders only · Yahoo stock and index prices may be delayed.")
     if "account" not in st.session_state:
         st.session_state.account = Account()
     desk()
@@ -109,16 +110,21 @@ def index_board(selected):
 
 
 def render_desk(account):
-    backup(account)
-    market = st.radio("Market", ["Stocks", *INDICES.values()], horizontal=True)
+    market = st.radio("Market", ["Stocks", *INDICES.values(), "Futures & Options"], horizontal=True)
+    if market == "Futures & Options":
+        derivatives(clock())
+        return
     if market != "Stocks":
         index_board(market)
         return
+    backup(account)
     names = list(dict.fromkeys([*POPULAR, *account.holdings]))
     ticker = stock(st.selectbox("Search or enter an NSE symbol, e.g. WIPRO",
                                 names, accept_new_options=True, key="manual_symbol"))
     quotes = {}
-    for name in dict.fromkeys([ticker, *account.holdings]):
+    today = clock().date()
+    sold = [r["ticker"] for r in account.history if r["time"][:10] == today.isoformat() and r["side"] == "SELL"]
+    for name in dict.fromkeys([ticker, *account.holdings, *sold]):
         try:
             quotes[name], bars = latest(name)
             if name == ticker:
@@ -131,11 +137,15 @@ def render_desk(account):
     complete = account.holdings.keys() <= quotes.keys()
     equity = account.cash + sum(qty * quotes[name].price for name, (qty, _) in
                                 account.holdings.items() if name in quotes)
-    cash, value, pnl, realized = st.columns(4)
+    cash, value, daily, pnl, realized = st.columns(5)
     cash.metric("Available cash", money(account.cash))
     value.metric("Portfolio value", money(equity) if complete else "—")
     pnl.metric("Total P&L", money(equity - START) if complete else "—")
     realized.metric("Realized P&L", money(account.realized))
+    change = account.daily(quotes, today)
+    daily_metric(daily, change, equity if complete else None)
+    if change is None:
+        st.caption("Today's P&L requires current session prices and prior closes for overnight shares.")
     q = quotes.get(ticker)
     if q:
         price_chart(q, selected_bars)

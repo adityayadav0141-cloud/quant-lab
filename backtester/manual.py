@@ -21,6 +21,7 @@ class Quote:
     ticker: str
     price: int
     stamp: datetime
+    previous: int | None = None
 
     def check(self, now):
         if self.ticker in INDICES:
@@ -42,14 +43,17 @@ def fetch_session(ticker):
     name = ticker if ticker in INDICES else stock(ticker)
     try:
         yf.set_tz_cache_location(str(DATA / "yahoo"))
-        bars = yf.Ticker(name).history(period="1d", interval="1m", auto_adjust=False,
+        instrument = yf.Ticker(name)
+        bars = instrument.history(period="1d", interval="1m", auto_adjust=False,
                                        timeout=6, raise_errors=True)
         price = float(bars.Close.iloc[-1])
         stamp = bars.index[-1].to_pydatetime()
         if not isfinite(price) or price < .01 or stamp.tzinfo is None:
             raise ValueError
         bars = bars[["Open", "High", "Low", "Close"]].tz_convert(IST)
-        return Quote(name, round(price * 100), stamp.astimezone(IST)), bars
+        previous = instrument.history_metadata.get("previousClose")
+        prior = round(previous * 100) if isinstance(previous, (float, int)) and isfinite(previous) and previous > 0 else None
+        return Quote(name, round(price * 100), stamp.astimezone(IST), prior), bars
     except Exception as exc:
         if name in INDICES:
             raise ValueError(f"{INDICES[name]} minute data unavailable. Retrying at the next refresh.") from exc
@@ -66,6 +70,26 @@ class Account:
     holdings: dict = field(default_factory=dict)
     history: list = field(default_factory=list)
     realized: int = 0
+
+    def daily(self, quotes, day):
+        """Closing position value minus opening value plus today's net cash flows."""
+        opening = {name: qty for name, (qty, _) in self.holdings.items()}
+        result = 0
+        for row in self.history:
+            if row["time"][:10] == day.isoformat():
+                delta = row["quantity"] * (1 if row["side"] == "BUY" else -1)
+                name = row["ticker"]
+                opening[name] = opening.get(name, 0) - delta
+                result -= delta * row["paise"] + row["fee"]
+        for name, qty in opening.items():
+            held = self.holdings.get(name, (0, 0))[0]
+            if not (held or qty):
+                continue
+            mark = quotes.get(name)
+            if not mark or mark.stamp.astimezone(IST).date() != day or (qty and not mark.previous):
+                return None
+            result += held * mark.price - qty * (mark.previous or 0)
+        return result
 
     def trade(self, quote, side, qty, now):
         quote.check(now)

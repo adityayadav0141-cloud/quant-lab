@@ -57,6 +57,41 @@ Open **Save or restore portfolio** and download your JSON before closing or relo
 Upload it in an empty session to replay your trades. These editable personal files are
 for practice only. No login, shared balances, broker, or real-money orders.
 
+## Futures & Options
+
+Choose **Manual Trading → Futures & Options** for a separate ₹10 lakh practice book.
+Choose NIFTY 50, BANK NIFTY or SENSEX. Spot charts do not supply derivative prices.
+This desk uses snapshots. It has no live F&O feed.
+
+1. **Enter quote** accepts an observed call (CE), put (PE) or future (FUT) price.
+   Match the contract expiry, strike, units per lot and IST timestamp to your source.
+   Supply the previous contract close for carried positions. Click **Apply quote**.
+   For later updates choose the saved contract and apply its new price.
+2. **Exchange CSV** alternatively reads an unzipped, single-session UDiFF equity derivatives
+   bhavcopy from [NSE reports](https://www.nseindia.com/all-reports-derivatives) or
+   [BSE reports](https://www.bseindia.com/markets/MarketInfo/BhavCopy.aspx).
+   Select a contract and load it. Matching open contracts in the file update too.
+   Only traded IDF/IDO rows with a positive close and NewBrdLotQty are supported.
+   CSV parsing was tested on fixtures. Live files could not be verified because report
+   downloads timed out or were denied and Yahoo supplied no index expiries.
+3. Check the selected contract, date and source before buying or selling whole lots.
+   SELL from flat opens a short. Close before reversing. Orders fill at the loaded
+   snapshot even outside market hours. They carry a flat ₹20 simulated fee.
+4. Download the F&O JSON separately before leaving. Uploaded files and manual prices
+   are unverified. There is no shared leaderboard or broker integration.
+
+Daily P&L in both books uses the IST calendar day. It equals the current position value
+minus the opening quantity valued at the previous close, plus net sales, less purchases
+and fees. Signed quantities include shorts. The percentage uses opening equity.
+Missing marks or required prior closes produce a dash. Total P&L includes all sessions.
+The stock book updates from Yahoo. F&O values only change on quote entry, file load or trade.
+
+The simulator reserves the current premium for long options, 20% of marked notional for
+futures and the premium plus 20% of the larger of strike or premium for short options,
+multiplied by units. These are practice rules. There are no exchange margin calculations,
+margin calls, taxes, automatic expiry settlement or forced exits. Close positions using
+a traded quote by expiry. An old session can be replayed in chronological order.
+
 ## Daily paper trader
 
 ```powershell
