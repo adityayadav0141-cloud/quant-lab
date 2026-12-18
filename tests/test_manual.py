@@ -62,3 +62,31 @@ def test_manual_ui(monkeypatch, bars):
     assert not app.error and not app.exception
     assert not app.session_state.account.holdings
     assert len(app.session_state.account.history) == 2
+
+
+def test_index_views(monkeypatch, bars):
+    levels = {"^NSEI": 2570012, "^NSEBANK": 5200034, "^BSESN": 8200056}
+    def feed(name):
+        return Quote(name, levels.get(name, 10000), NOW), bars
+
+    monkeypatch.setattr(manual_page, "latest", feed)
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=30).run()
+    app.radio[0].set_value("Manual Trading").run()
+    for label, ticker in zip(["NIFTY 50", "BANK NIFTY", "SENSEX"], levels):
+        next(r for r in app.radio if r.label == "Market").set_value(label).run()
+        assert not app.error and not app.exception and not app.button
+        assert [m.value for m in app.metric] == ["25,700.12", "52,000.34", "82,000.56"]
+        assert app.subheader[0].value == f"{label} · {levels[ticker] / 100:,.2f} pts"
+        assert len(app.get("plotly_chart")) == 1
+        with pytest.raises(ValueError, match="view-only"):
+            Account().trade(feed(ticker)[0], "BUY", 1, NOW)
+
+    def partial(name):
+        if name == "^BSESN":
+            raise ValueError("Unavailable")
+        return feed(name)
+
+    monkeypatch.setattr(manual_page, "latest", partial)
+    app.run()
+    assert app.warning and not app.get("plotly_chart")
+    assert app.metric[0].value == "25,700.12"

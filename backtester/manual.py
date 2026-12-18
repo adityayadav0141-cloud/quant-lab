@@ -8,6 +8,7 @@ from .data import DATA, symbol
 
 IST = timezone(timedelta(hours=5, minutes=30))
 START = 10_000_000
+INDICES = {"^NSEI": "NIFTY 50", "^NSEBANK": "BANK NIFTY", "^BSESN": "SENSEX"}
 
 
 def stock(value):
@@ -22,6 +23,8 @@ class Quote:
     stamp: datetime
 
     def check(self, now):
+        if self.ticker in INDICES:
+            raise ValueError("Index charts are view-only.")
         if stock(self.ticker) != self.ticker or type(self.price) is not int or self.price <= 0:
             raise ValueError("Invalid quote.")
         if now.tzinfo is None or self.stamp.tzinfo is None:
@@ -36,7 +39,7 @@ class Quote:
 def fetch_session(ticker):
     import yfinance as yf
 
-    name = stock(ticker)
+    name = ticker if ticker in INDICES else stock(ticker)
     try:
         yf.set_tz_cache_location(str(DATA / "yahoo"))
         bars = yf.Ticker(name).history(period="1d", interval="1m", auto_adjust=False,
@@ -48,6 +51,8 @@ def fetch_session(ticker):
         bars = bars[["Open", "High", "Low", "Close"]].tz_convert(IST)
         return Quote(name, round(price * 100), stamp.astimezone(IST)), bars
     except Exception as exc:
+        if name in INDICES:
+            raise ValueError(f"{INDICES[name]} minute data unavailable. Retrying at the next refresh.") from exc
         raise ValueError(f"No minute quote for {name}. Check the NSE symbol or retry later.") from exc
 
 

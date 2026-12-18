@@ -5,7 +5,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from backtester.manual import Account, IST, START, fetch_session, restore, stock
+from backtester.manual import Account, INDICES, IST, START, fetch_session, restore, stock
 
 POPULAR = ["RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS", "ITC.NS", "SBIN.NS"]
 
@@ -25,7 +25,10 @@ def latest(name):
 
 def price_chart(quote, bars):
     title, options = st.columns([2, 1])
-    title.subheader(f"{quote.ticker} · {money(quote.price)}")
+    index = INDICES.get(quote.ticker)
+    prefix = "" if index else "₹"
+    level = f"{quote.price / 100:,.2f} pts" if index else money(quote.price)
+    title.subheader(f"{index or quote.ticker} · {level}")
     title.caption(f"{quote.stamp:%d %b %Y} · 1 minute · IST · Last bar {quote.stamp:%H:%M}")
     mode = options.radio("Price chart", ["Candles", "Line"], horizontal=True,
                          label_visibility="collapsed")
@@ -37,10 +40,11 @@ def price_chart(quote, bars):
                             decreasing_line_color="#ef6359", name=quote.ticker)
     else:
         fig.add_scatter(x=times, y=bars.Close, mode="lines" if len(times)>1 else "markers",
-                        line=dict(color="#12a98a", width=2), hovertemplate="%{x} IST · ₹%{y:.2f}<extra></extra>")
+                        line=dict(color="#12a98a", width=2),
+                        hovertemplate="%{x} IST · " + prefix + "%{y:,.2f}<extra></extra>")
     fig.update_xaxes(type="category", rangeslider_visible=False,
                      tickvals=times[::max(1, (len(times)+6)//7)])
-    fig.update_yaxes(tickprefix="₹", tickformat=",.2f", side="right")
+    fig.update_yaxes(tickprefix=prefix, tickformat=",.2f", side="right")
     fig.update_layout(height=355, margin=dict(l=8,r=8,t=8,b=8), hovermode="x",
                       uirevision=f"{quote.ticker}-{quote.stamp.date()}-{mode}")
     st.plotly_chart(fig, width="stretch", key="manual_price")
@@ -84,8 +88,32 @@ def desk():
         st.error("Could not display the trading desk. Check your connection and retry.")
 
 
+def index_board(selected):
+    st.caption("Index points · Latest available session · Refreshes every 30 seconds · View only")
+    chart = None
+    for column, (ticker, label) in zip(st.columns(3), INDICES.items()):
+        try:
+            quote, bars = latest(ticker)
+        except ValueError as exc:
+            column.metric(label, "—")
+            column.caption(str(exc))
+            continue
+        column.metric(label, f"{quote.price / 100:,.2f}")
+        column.caption(f"{quote.stamp:%d %b %Y · %H:%M} IST")
+        if selected == label:
+            chart = quote, bars
+    if chart:
+        price_chart(*chart)
+    else:
+        st.warning(f"No chart available for {selected}. Try another index or wait for a refresh.")
+
+
 def render_desk(account):
     backup(account)
+    market = st.radio("Market", ["Stocks", *INDICES.values()], horizontal=True)
+    if market != "Stocks":
+        index_board(market)
+        return
     names = list(dict.fromkeys([*POPULAR, *account.holdings]))
     ticker = stock(st.selectbox("Search or enter an NSE symbol, e.g. WIPRO",
                                 names, accept_new_options=True, key="manual_symbol"))

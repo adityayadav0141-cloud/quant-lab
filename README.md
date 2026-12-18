@@ -35,6 +35,11 @@ _Reserved for the equity curve and three-strategy comparison._
 
 ## Manual Trading
 
+Under **Market**, switch between **Stocks**, **NIFTY 50** (^NSEI), **BANK NIFTY** (^NSEBANK)
+and **SENSEX** (^BSESN). Each index view shows all three latest available levels in points
+with separate IST timestamps. Choose Candles or Line for the selected one-minute chart.
+Index charts are view-only and may lag or show the last session after hours.
+
 Choose **Manual Trading** in the sidebar. Each browser session starts with its own ₹1,00,000.
 Search the suggestions or type an NSE ticker such as WIPRO and press Enter. Choose a whole
 quantity and click BUY or SELL. The bot's SQLite portfolio stays separate.
