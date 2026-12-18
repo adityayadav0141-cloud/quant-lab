@@ -70,16 +70,29 @@ def test_index_views(monkeypatch, bars):
         return Quote(name, levels.get(name, 10000), NOW), bars
 
     monkeypatch.setattr(manual_page, "latest", feed)
+    monkeypatch.setattr(manual_page, "clock", lambda: NOW)
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=30).run()
     app.radio[0].set_value("Manual Trading").run()
     for label, ticker in zip(["NIFTY 50", "BANK NIFTY", "SENSEX"], levels):
         next(r for r in app.radio if r.label == "Market").set_value(label).run()
-        assert not app.error and not app.exception and not app.button
-        assert [m.value for m in app.metric] == ["25,700.12", "52,000.34", "82,000.56"]
+        assert not app.error and not app.exception
+        assert [m.value for m in app.metric][:3] == ["25,700.12", "52,000.34", "82,000.56"]
         assert app.subheader[0].value == f"{label} · {levels[ticker] / 100:,.2f} pts"
         assert len(app.get("plotly_chart")) == 1
-        with pytest.raises(ValueError, match="view-only"):
+        with pytest.raises(ValueError, match="matching"):
             Account().trade(feed(ticker)[0], "BUY", 1, NOW)
+        assert not app.button[0].disabled and app.button[1].disabled
+        app.button[0].click().run()
+        assert app.session_state.index_account.holdings[ticker][0] == 1
+        assert not app.button[1].disabled
+        app.button[1].click().run()
+        assert not app.session_state.index_account.holdings
+        assert app.session_state.account.cash == START
+    book = app.session_state.index_account
+    assert len(book.history) == 6 and book.cash < START
+    assert restore(json.dumps(book.history), index_practice=True) == book
+    with pytest.raises(ValueError):
+        restore(json.dumps(book.history))
 
     def partial(name):
         if name == "^BSESN":
@@ -89,4 +102,5 @@ def test_index_views(monkeypatch, bars):
     monkeypatch.setattr(manual_page, "latest", partial)
     app.run()
     assert app.warning and not app.get("plotly_chart")
+    assert all(button.disabled for button in app.button)
     assert app.metric[0].value == "25,700.12"

@@ -76,6 +76,7 @@ def test_desk(monkeypatch, bars):
         return next(w for w in widgets if w.label == label)
     get(app.radio, "Market").set_value("Futures & Options").run()
     assert not app.error and not app.exception
+    assert get(app.button, "BUY").disabled and get(app.button, "SELL").disabled
     get(app.date_input, "Expiry").set_value(NEXT.date())
     get(app.number_input, "Strike").set_value(25000)
     get(app.number_input, "Units per lot").set_value(50)

@@ -38,7 +38,12 @@ _Reserved for the equity curve and three-strategy comparison._
 Under **Market**, switch between **Stocks**, **NIFTY 50** (^NSEI), **BANK NIFTY** (^NSEBANK)
 and **SENSEX** (^BSESN). Each index view shows all three latest available levels in points
 with separate IST timestamps. Choose Candles or Line for the selected one-minute chart.
-Index charts are view-only and may lag or show the last session after hours.
+Index charts may lag or show the last session after hours. On each index page, BUY and
+SELL use simulated units worth ₹1 per index point in a separate ₹1 lakh practice
+account shared across the three indices. These units are fictional and track spot
+levels only. They have no expiry or leverage. The stock account, index practice
+account and F&O book have separate balances and save files. Orders on the index
+pages use the same hours, freshness checks and fee as stocks. Sell only units held.
 
 Choose **Manual Trading** in the sidebar. Each browser session starts with its own ₹1,00,000.
 Search the suggestions or type an NSE ticker such as WIPRO and press Enter. Choose a whole

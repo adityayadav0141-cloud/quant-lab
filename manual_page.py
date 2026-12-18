@@ -53,8 +53,10 @@ def price_chart(quote, bars):
 
 def submit(quote, side, qty):
     try:
-        st.session_state.account.trade(quote, side, qty, clock())
-        st.session_state.notice = (True, f"Paper {side} · {qty} × {quote.ticker} at {money(quote.price)}")
+        account = st.session_state.index_account if quote.ticker in INDICES else st.session_state.account
+        account.trade(quote, side, qty, clock())
+        label = INDICES.get(quote.ticker, quote.ticker)
+        st.session_state.notice = (True, f"Paper {side} · {qty} × {label} at {money(quote.price)}")
     except ValueError as exc:
         st.session_state.notice = (False, str(exc))
 
@@ -68,14 +70,16 @@ def manual():
 
 
 def backup(account):
+    key = "index_account" if account.index_practice else "account"
+    filename = "quant-lab-indices.json" if account.index_practice else "quant-lab.json"
     with st.expander("Save or restore portfolio · Download before reloading or closing this tab"):
         if account.history:
-            st.download_button("Save portfolio", json.dumps(account.history), "quant-lab.json",
+            st.download_button("Save portfolio", json.dumps(account.history), filename,
                                "application/json", on_click="ignore")
         else:
-            upload = st.file_uploader("Restore your saved trades", type="json", max_upload_size=2)
+            upload = st.file_uploader("Restore your saved trades", type="json", max_upload_size=2, key=f"restore_{key}")
             if upload and st.button("Restore portfolio"):
-                st.session_state.account = restore(upload.getvalue())
+                st.session_state[key] = restore(upload.getvalue(), index_practice=account.index_practice)
                 st.rerun()
 
 
@@ -90,8 +94,15 @@ def desk():
 
 
 def index_board(selected):
-    st.caption("Index points · Latest available session · Refreshes every 30 seconds · View only")
-    chart = None
+    st.caption("Index practice · ₹1,00,000 shared across the three indices. One simulated unit tracks "
+               "the index at ₹1 per point. For calls, puts and futures, choose Futures & Options.")
+    if "index_account" not in st.session_state:
+        st.session_state.index_account = Account(index_practice=True)
+    account = st.session_state.index_account
+    backup(account)
+    quotes = {}
+    selected_bars = None
+    selected_name = next(name for name, label in INDICES.items() if label == selected)
     for column, (ticker, label) in zip(st.columns(3), INDICES.items()):
         try:
             quote, bars = latest(ticker)
@@ -99,14 +110,12 @@ def index_board(selected):
             column.metric(label, "—")
             column.caption(str(exc))
             continue
+        quotes[ticker] = quote
         column.metric(label, f"{quote.price / 100:,.2f}")
         column.caption(f"{quote.stamp:%d %b %Y · %H:%M} IST")
         if selected == label:
-            chart = quote, bars
-    if chart:
-        price_chart(*chart)
-    else:
-        st.warning(f"No chart available for {selected}. Try another index or wait for a refresh.")
+            selected_bars = bars
+    portfolio(account, selected_name, quotes, selected_bars, clock().date())
 
 
 def render_desk(account):
@@ -122,6 +131,7 @@ def render_desk(account):
     ticker = stock(st.selectbox("Search or enter an NSE symbol, e.g. WIPRO",
                                 names, accept_new_options=True, key="manual_symbol"))
     quotes = {}
+    selected_bars = None
     today = clock().date()
     sold = [r["ticker"] for r in account.history if r["time"][:10] == today.isoformat() and r["side"] == "SELL"]
     for name in dict.fromkeys([ticker, *account.holdings, *sold]):
@@ -131,6 +141,12 @@ def render_desk(account):
                 selected_bars = bars
         except ValueError as exc:
             st.warning(str(exc))
+    portfolio(account, ticker, quotes, selected_bars, today)
+
+
+def portfolio(account, ticker, quotes, selected_bars, today):
+    label = INDICES.get(ticker, ticker)
+    units = "Units" if account.index_practice else "Shares"
     notice = st.session_state.pop("notice", None)
     if notice:
         (st.success if notice[0] else st.error)(notice[1])
@@ -145,22 +161,22 @@ def render_desk(account):
     change = account.daily(quotes, today)
     daily_metric(daily, change, equity if complete else None)
     if change is None:
-        st.caption("Today's P&L requires current session prices and prior closes for overnight shares.")
+        st.caption("Today's P&L requires current session prices and prior closes for overnight positions.")
     q = quotes.get(ticker)
     if q:
         price_chart(q, selected_bars)
         with st.container(border=True):
             left, right = st.columns(2)
-            left.metric(ticker, money(q.price))
+            left.metric(f"{label} · per unit" if account.index_practice else label, money(q.price))
             left.caption(f"Bar starts {q.stamp:%d %b %Y · %H:%M} IST · Updates every 30s")
             held = account.holdings.get(ticker, (0, 0))[0]
-            left.write(f"{held} shares held")
-            qty = right.number_input("Shares", 1, 10000000, 1, key="manual_qty")
+            left.write(f"{held} {units.lower()} held")
+            qty = right.number_input(units, 1, 10000000, 1, key=f"qty_{ticker}")
             gross = qty * q.price
             fee = (gross + 500) // 1000
             right.caption(f"Order {money(gross)} · Fee {money(fee)} (0.10%)")
             try:
-                q.check(clock())
+                q.check(clock(), index_practice=account.index_practice)
                 ready = True
             except ValueError as exc:
                 st.info(str(exc))
@@ -173,18 +189,23 @@ def render_desk(account):
                         disabled=not ready or qty > held, on_click=submit, args=(q, "SELL", qty))
             if gross + fee > account.cash:
                 st.caption("Reduce the quantity to buy within your available cash.")
+    else:
+        st.warning(f"No quote for {label}. Orders are paused until a price is available.")
+        buy, sell = st.columns(2)
+        buy.button("BUY", disabled=True, width="stretch")
+        sell.button("SELL", disabled=True, width="stretch")
     st.subheader("Holdings")
     rows = []
     for name, (qty, basis) in account.holdings.items():
         mark = quotes.get(name)
-        rows.append({"Stock":name, "Shares":qty, "Avg incl. fees":money(basis / qty),
+        rows.append({"Instrument":INDICES.get(name, name), units:qty, "Avg incl. fees":money(basis / qty),
                      "Last":money(mark.price) if mark else "—",
                      "Open P&L":money(qty * mark.price - basis) if mark else "—",
                      "Bar (IST)":mark.stamp.strftime("%d %b %H:%M") if mark else "Unavailable"})
     if rows:
         st.dataframe(rows, hide_index=True, width="stretch")
     else:
-        st.caption("No open positions. Choose a stock and buy shares to start.")
+        st.caption(f"No open positions. Buy {units.lower()} to start.")
     if account.history:
         st.subheader("Order history")
         history = pd.DataFrame(account.history[::-1])

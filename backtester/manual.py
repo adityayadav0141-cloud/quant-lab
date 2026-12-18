@@ -23,10 +23,10 @@ class Quote:
     stamp: datetime
     previous: int | None = None
 
-    def check(self, now):
-        if self.ticker in INDICES:
-            raise ValueError("Index charts are view-only.")
-        if stock(self.ticker) != self.ticker or type(self.price) is not int or self.price <= 0:
+    def check(self, now, *, index_practice=False):
+        if (self.ticker in INDICES) != index_practice:
+            raise ValueError("Use the matching stock or index practice account.")
+        if (not index_practice and stock(self.ticker) != self.ticker) or type(self.price) is not int or self.price <= 0:
             raise ValueError("Invalid quote.")
         if now.tzinfo is None or self.stamp.tzinfo is None:
             raise ValueError("Missing time zone.")
@@ -66,6 +66,7 @@ def fetch_quote(ticker):
 
 @dataclass
 class Account:
+    index_practice: bool = False
     cash: int = START
     holdings: dict = field(default_factory=dict)
     history: list = field(default_factory=list)
@@ -92,7 +93,7 @@ class Account:
         return result
 
     def trade(self, quote, side, qty, now):
-        quote.check(now)
+        quote.check(now, index_practice=self.index_practice)
         if side not in ("BUY", "SELL") or type(qty) is not int or qty < 1:
             raise ValueError("Choose BUY or SELL and a positive whole quantity.")
         ticker = quote.ticker
@@ -119,12 +120,12 @@ class Account:
                                  quote_time=quote.stamp.isoformat(), fee=fee))
 
 
-def restore(raw):
+def restore(raw, *, index_practice=False):
     try:
         rows = json.loads(raw)
         if not isinstance(rows, list) or not rows:
             raise ValueError
-        account = Account()
+        account = Account(index_practice=index_practice)
         for row in rows:
             quote = Quote(row["ticker"], row["paise"], datetime.fromisoformat(row["quote_time"]))
             account.trade(quote, row["side"], row["quantity"], datetime.fromisoformat(row["time"]))

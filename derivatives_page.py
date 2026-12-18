@@ -127,6 +127,10 @@ def derivatives(clock):
             if all(book.marks[k].stamp.date() == day for k in book.positions):
                 st.caption(f"Last order session · {day} · P&L {rupees(book.pnl(day))}")
     if not book.marks:
+        st.caption("Apply a contract quote or load a CSV price to enable BUY and SELL.")
+        buy, sell = st.columns(2)
+        buy.button("BUY", type="primary", width="stretch", disabled=True)
+        sell.button("SELL", width="stretch", disabled=True)
         return
     notice = st.session_state.pop("fo_message", None)
     if notice:
