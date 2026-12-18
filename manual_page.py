@@ -1,0 +1,128 @@
+import json
+from datetime import datetime
+
+import pandas as pd
+import streamlit as st
+
+from backtester.manual import Account, IST, START, fetch_quote, restore, stock
+
+POPULAR = ["RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS", "ITC.NS", "SBIN.NS"]
+
+
+def clock():
+    return datetime.now(IST)
+
+
+def money(paise):
+    return f"₹{paise / 100:,.2f}"
+
+
+@st.cache_data(ttl=25, max_entries=300, show_spinner=False)
+def latest(name):
+    return fetch_quote(name)
+
+
+def submit(quote, side, qty):
+    try:
+        st.session_state.account.trade(quote, side, qty, clock())
+        st.session_state.notice = (True, f"Paper {side} · {qty} × {quote.ticker} at {money(quote.price)}")
+    except ValueError as exc:
+        st.session_state.notice = (False, str(exc))
+
+
+def manual():
+    st.title("Manual Trading")
+    st.caption("₹1,00,000 virtual cash per session · No real orders · Yahoo 1-minute prices may be delayed.")
+    if "account" not in st.session_state:
+        st.session_state.account = Account()
+    desk()
+
+
+def backup(account):
+    with st.expander("Save or restore portfolio · Download before reloading or closing this tab"):
+        if account.history:
+            st.download_button("Save portfolio", json.dumps(account.history), "quant-lab.json",
+                               "application/json", on_click="ignore")
+        else:
+            upload = st.file_uploader("Restore your saved trades", type="json", max_upload_size=2)
+            if upload and st.button("Restore portfolio"):
+                st.session_state.account = restore(upload.getvalue())
+                st.rerun()
+
+
+@st.fragment(run_every=30)
+def desk():
+    try:
+        render_desk(st.session_state.account)
+    except ValueError as exc:
+        st.error(str(exc))
+    except Exception:
+        st.error("Could not display the trading desk. Check your connection and retry.")
+
+
+def render_desk(account):
+    backup(account)
+    names = list(dict.fromkeys([*POPULAR, *account.holdings]))
+    ticker = stock(st.selectbox("Search or enter an NSE symbol, e.g. WIPRO",
+                                names, accept_new_options=True, key="manual_symbol"))
+    quotes = {}
+    for name in dict.fromkeys([ticker, *account.holdings]):
+        try:
+            quotes[name] = latest(name)
+        except ValueError as exc:
+            st.warning(str(exc))
+    notice = st.session_state.pop("notice", None)
+    if notice:
+        (st.success if notice[0] else st.error)(notice[1])
+    complete = account.holdings.keys() <= quotes.keys()
+    equity = account.cash + sum(qty * quotes[name].price for name, (qty, _) in
+                                account.holdings.items() if name in quotes)
+    cash, value, pnl, realized = st.columns(4)
+    cash.metric("Available cash", money(account.cash))
+    value.metric("Portfolio value", money(equity) if complete else "—")
+    pnl.metric("Total P&L", money(equity - START) if complete else "—")
+    realized.metric("Realized P&L", money(account.realized))
+    q = quotes.get(ticker)
+    if q:
+        with st.container(border=True):
+            left, right = st.columns(2)
+            left.metric(ticker, money(q.price))
+            left.caption(f"Bar starts {q.stamp:%d %b %Y · %H:%M} IST · Updates every 30s")
+            held = account.holdings.get(ticker, (0, 0))[0]
+            left.write(f"{held} shares held")
+            qty = right.number_input("Shares", 1, 10000000, 1, key="manual_qty")
+            gross = qty * q.price
+            fee = (gross + 500) // 1000
+            right.caption(f"Order {money(gross)} · Fee {money(fee)} (0.10%)")
+            try:
+                q.check(clock())
+                ready = True
+            except ValueError as exc:
+                st.info(str(exc))
+                ready = False
+            buy, sell = st.columns(2)
+            buy.button(f"BUY · {money(gross + fee)}", type="primary", width="stretch",
+                       disabled=not ready or gross + fee > account.cash,
+                       on_click=submit, args=(q, "BUY", qty))
+            sell.button(f"SELL · {money(gross - fee)}", width="stretch",
+                        disabled=not ready or qty > held, on_click=submit, args=(q, "SELL", qty))
+            if gross + fee > account.cash:
+                st.caption("Reduce the quantity to buy within your available cash.")
+    st.subheader("Holdings")
+    rows = []
+    for name, (qty, basis) in account.holdings.items():
+        mark = quotes.get(name)
+        rows.append({"Stock":name, "Shares":qty, "Avg incl. fees":money(basis / qty),
+                     "Last":money(mark.price) if mark else "—",
+                     "Open P&L":money(qty * mark.price - basis) if mark else "—",
+                     "Bar (IST)":mark.stamp.strftime("%d %b %H:%M") if mark else "Unavailable"})
+    if rows:
+        st.dataframe(rows, hide_index=True, width="stretch")
+    else:
+        st.caption("No open positions. Choose a stock and buy shares to start.")
+    if account.history:
+        st.subheader("Order history")
+        history = pd.DataFrame(account.history[::-1])
+        history["Price"] = history.pop("paise").map(money)
+        history["Fee"] = history.pop("fee").map(money)
+        st.dataframe(history, hide_index=True, width="stretch")

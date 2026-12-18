@@ -33,6 +33,25 @@ The smoke test uses AppTest without a server.
 
 _Reserved for the equity curve and three-strategy comparison._
 
+## Manual Trading
+
+Choose **Manual Trading** in the sidebar. Each browser session starts with its own ₹1,00,000.
+Search the suggestions or type an NSE ticker such as WIPRO and press Enter. Choose a whole
+quantity and click BUY or SELL. The bot's SQLite portfolio stays separate.
+
+The page requests the latest Yahoo one-minute price every 30 seconds, caching public quotes
+for 25 seconds. The timestamp is the bar start in IST. Prices may be delayed. The simulator
+accepts orders on weekdays from 09:15 until 15:30 IST only with a quote at most 20 minutes
+old. Missing prices block that symbol's orders. There is no exchange holiday calendar.
+Fills use the displayed price with a 0.10% fee on each side, rounded to paise. No short
+selling, borrowing, bid/ask spread, partial fills, or corporate action adjustments.
+
+Total P&L equals cash plus the latest value of open holdings minus starting cash.
+Realized P&L uses average purchase cost including fees. A missing holding price hides totals.
+Open **Save or restore portfolio** and download your JSON before closing or reloading.
+Upload it in an empty session to replay your trades. These editable personal files are
+for practice only. No login, shared balances, broker, or real-money orders.
+
 ## Daily paper trader
 
 ```powershell
@@ -61,4 +80,4 @@ SQLite locks the update and saves all symbols together. Each symbol ignores prev
 
 ## Known limitations
 
-Selecting today's survivors introduces survivorship bias. Fees are simplified and omit tax schedules, liquidity and market impact. No intraday data. Adjusted historical prices can change. Yahoo may throttle requests or return incomplete data. ^NSEI is a price index and excludes reinvested dividends. Random walks use weekdays without exchange holidays.
+Selecting today's survivors introduces survivorship bias. Fees are simplified and omit tax schedules, liquidity and market impact. Backtests and the automated bot use daily bars only. Adjusted historical prices can change. Yahoo may throttle requests or return incomplete data. ^NSEI is a price index and excludes reinvested dividends. Random walks use weekdays without exchange holidays.

@@ -1,0 +1,99 @@
+"""Session-local paper accounts. All money is stored as integer paise."""
+import json
+from dataclasses import dataclass, field
+from datetime import datetime, time, timedelta, timezone
+from math import isfinite
+
+from .data import DATA, symbol
+
+IST = timezone(timedelta(hours=5, minutes=30))
+START = 10_000_000
+
+
+def stock(value):
+    name = str(value).strip().upper()
+    return symbol(name if name.endswith(".NS") else name + ".NS")
+
+
+@dataclass(frozen=True)
+class Quote:
+    ticker: str
+    price: int
+    stamp: datetime
+
+    def check(self, now):
+        if stock(self.ticker) != self.ticker or type(self.price) is not int or self.price <= 0:
+            raise ValueError("Invalid quote.")
+        if now.tzinfo is None or self.stamp.tzinfo is None:
+            raise ValueError("Missing time zone.")
+        local = now.astimezone(IST)
+        if local.weekday() >= 5 or not time(9, 15) <= local.time() < time(15, 30):
+            raise ValueError("Orders are open weekdays from 09:15 to 15:30 IST.")
+        if not timedelta() <= now - self.stamp <= timedelta(minutes=20):
+            raise ValueError("Quote outside the 20-minute window. Waiting for a recent price.")
+
+
+def fetch_quote(ticker):
+    import yfinance as yf
+
+    name = stock(ticker)
+    try:
+        yf.set_tz_cache_location(str(DATA / "yahoo"))
+        bars = yf.Ticker(name).history(period="1d", interval="1m", auto_adjust=False,
+                                       timeout=6, raise_errors=True)
+        price = float(bars.Close.iloc[-1])
+        stamp = bars.index[-1].to_pydatetime()
+        if not isfinite(price) or price < .01 or stamp.tzinfo is None:
+            raise ValueError
+        return Quote(name, round(price * 100), stamp.astimezone(IST))
+    except Exception as exc:
+        raise ValueError(f"No minute quote for {name}. Check the NSE symbol or retry later.") from exc
+
+
+@dataclass
+class Account:
+    cash: int = START
+    holdings: dict = field(default_factory=dict)
+    history: list = field(default_factory=list)
+    realized: int = 0
+
+    def trade(self, quote, side, qty, now):
+        quote.check(now)
+        if side not in ("BUY", "SELL") or type(qty) is not int or qty < 1:
+            raise ValueError("Choose BUY or SELL and a positive whole quantity.")
+        ticker = quote.ticker
+        held, basis = self.holdings.get(ticker, (0, 0))
+        gross = qty * quote.price
+        fee = (gross + 500) // 1000
+        if side == "BUY":
+            if gross + fee > self.cash:
+                raise ValueError("Insufficient virtual cash including fees.")
+            self.cash -= gross + fee
+            self.holdings[ticker] = (held + qty, basis + gross + fee)
+        else:
+            if qty > held:
+                raise ValueError("Cannot sell more shares than you own.")
+            released = (basis * qty + held // 2) // held
+            self.cash += gross - fee
+            self.realized += gross - fee - released
+            if held == qty:
+                del self.holdings[ticker]
+            else:
+                self.holdings[ticker] = (held - qty, basis - released)
+        self.history.append(dict(time=now.astimezone(IST).isoformat(timespec="seconds"),
+                                 ticker=ticker, side=side, quantity=qty, paise=quote.price,
+                                 quote_time=quote.stamp.isoformat(), fee=fee))
+
+
+def restore(raw):
+    try:
+        rows = json.loads(raw)
+        if not isinstance(rows, list) or not rows:
+            raise ValueError
+        account = Account()
+        for row in rows:
+            quote = Quote(row["ticker"], row["paise"], datetime.fromisoformat(row["quote_time"]))
+            account.trade(quote, row["side"], row["quantity"], datetime.fromisoformat(row["time"]))
+        return account
+    except (KeyError, ValueError, TypeError, OverflowError, RecursionError) as exc:
+        raise ValueError("Invalid portfolio. Choose a Quant Lab JSON export.") from exc

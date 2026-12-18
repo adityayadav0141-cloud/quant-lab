@@ -9,10 +9,11 @@ from backtester.data import load, symbol, synthetic
 from backtester.engine import backtest, benchmark, drawdown, metrics
 from backtester.strategies import STRATEGIES
 from paper_trader import snapshot
+from manual_page import manual
 
 st.set_page_config(page_title="Quant Lab", layout="wide")
 st.sidebar.title("Quant Lab")
-st.sidebar.caption("NSE  /  DAILY BARS")
+st.sidebar.caption("NSE  /  VIRTUAL PORTFOLIOS")
 PERCENT = {"Total return", "CAGR", "Annual volatility", "Max drawdown", "Win rate"}
 
 
@@ -125,8 +126,11 @@ def paper():
 
 st.caption("Educational tool. Not financial advice. Past performance does not predict future results.")
 try:
-    if st.sidebar.radio("Workspace", ["Backtest", "Paper Trading"]) == "Backtest":
+    page = st.sidebar.radio("Workspace", ["Backtest", "Manual Trading", "Paper Trading"])
+    if page == "Backtest":
         research()
+    elif page == "Manual Trading":
+        manual()
     else:
         paper()
 except ValueError as error:
